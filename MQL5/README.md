@@ -83,7 +83,8 @@ https://<UID>.push.ft07.com
 | `InpDailyLossPct` | `0.0` | 日损限制 %（占起始余额；`0`=禁用） |
 | `InpTotalLossPct` | `0.0` | 总损限制 %（占起始余额；`0`=禁用） |
 | `InpProfitPct` | `0.0` | 净值盈利目标 %（占起始余额；`0`=禁用） |
-| `InpStopTrading` | `false` | 触发后是否停止所有 EA 交易（关闭算法交易总开关） |
+| `InpStopOnLoss` | `false` | 回撤（日损 / 总损）触发后是否停止所有 EA 交易 |
+| `InpStopOnProfit` | `true` | 盈利目标触发后是否停止所有 EA 交易 |
 | `InpEnableKillSwitch` | `true` | 允许切换「算法交易」总开关（需允许 DLL） |
 | `InpDeletePendings` | `true` | 触发平仓时同时删除账户全部挂单 |
 | `InpSlippage` | `20` | 平仓滑点（点） |
@@ -97,10 +98,21 @@ https://<UID>.push.ft07.com
 | `InpHttpTimeoutMs` | `5000` | WebRequest 超时时间，单位毫秒 |
 | `InpNotifyOnStart` | `false` | 启动时发一条测试推送，验证配置 |
 
-## 两种工作模式
+## 停止开关（按触发类型独立）
 
-- **只平仓模式**（`InpStopTrading = false`）：触发只平账户全部持仓。日损每天只触发一次——平仓后当天若再开仓继续亏，看门狗当天不再干预。
-- **硬停止模式**（`InpStopTrading = true`）：触发平仓后再关闭算法交易总开关，阻止当天继续交易（需要「允许 DLL 导入」）。**需要持续硬性保护请用此模式。**
+停止「所有 EA 交易」的开关按触发类型拆成两个，互相独立：
+
+- `InpStopOnLoss`：回撤（日损 / 总损）触发后是否停 EA。
+- `InpStopOnProfit`：盈利目标触发后是否停 EA。
+
+无论哪种触发，都会**先平掉账户全部持仓**；上面两个开关只决定平仓之后是否再关闭算法交易总开关。
+
+典型用法（默认值）：`InpStopOnLoss = false` + `InpStopOnProfit = true`——
+
+- **回撤时只平仓**：日损 / 总损触发后清空持仓，但不停 EA，策略可继续运行（日损 latch 当天只触发一次）。
+- **到达盈利目标才真正停止**：盈利达标后平仓并关闭算法交易总开关，锁定利润、当天不再交易（需要「允许 DLL 导入」）。
+
+若想回撤也硬停，把 `InpStopOnLoss` 设为 `true` 即可。
 
 ## 推送内容
 

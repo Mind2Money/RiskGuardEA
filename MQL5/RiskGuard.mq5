@@ -32,8 +32,10 @@
 //     若不latch将每tick重复触发。故:
 //       * 日损latch  : 每个服务器日切换时清除(每日只触发一次)。
 //       * 总损/盈利latch: 永久保留, 直到手动 InpResetState 重置。
-//     => close-only 模式(InpStopTrading=false)下, 日损每天仅触发一次;
-//        若需持续硬性保护, 请启用 InpStopTrading。
+//     => 仅平仓(不停EA)时, 日损每天仅触发一次。
+//   - 停止开关按触发类型【独立】: InpStopOnLoss 控制回撤(日损/总损)是否停EA,
+//     InpStopOnProfit 控制盈利目标是否停EA。典型用法: 回撤只平仓让策略继续跑,
+//     到达盈利目标才真正停止所有EA交易。
 //   - 所有持久化状态(起始余额/日基线/各latch)写入 GlobalVariable, 并以
 //     账户登录号做命名空间(前缀 RG_<login>_), 不同账户互不污染。
 //   - 跨EA协作: 触发停止时另设全局标志 GlobalVariable("RG_STOP_ALL")=1,
@@ -61,7 +63,8 @@ input double InpStartBalance      = 5000;     // 起始余额 (0=自动取当前
 input double InpDailyLossPct      = 4;     // 日损限制 %  (占起始余额; 0=禁用)
 input double InpTotalLossPct      = 10;     // 总损限制 %  (占起始余额; 0=禁用)
 input double InpProfitPct         = 5.5;     // 净值盈利目标 % (占起始余额; 0=禁用)
-input bool   InpStopTrading       = false;   // 触发后是否“停止所有EA交易”
+input bool   InpStopOnLoss        = false;   // 回撤(日损/总损)触发后是否“停止所有EA交易”
+input bool   InpStopOnProfit      = true;    // 盈利目标触发后是否“停止所有EA交易”
 input bool   InpEnableKillSwitch  = true;    // 允许切换“算法交易”总开关 (需允许DLL)
 input bool   InpDeletePendings    = true;    // 触发平仓时同时删除账户全部挂单
 input int    InpSlippage          = 20;      // 平仓滑点(点)
@@ -184,14 +187,15 @@ int OnInit()
    EventSetTimer(1);
    UpdatePanel();
 
-   Print(StringFormat("RiskGuard[%s] 启动: 起始余额=%.2f 日损=%.2f%% 总损=%.2f%% 盈利=%.2f%% 触发停止=%s",
+   Print(StringFormat("RiskGuard[%s] 启动: 起始余额=%.2f 日损=%.2f%% 总损=%.2f%% 盈利=%.2f%% 回撤停止=%s 盈利停止=%s",
          g_acctStr,g_startBal,InpDailyLossPct,InpTotalLossPct,InpProfitPct,
-         (InpStopTrading?"是":"否")));
+         (InpStopOnLoss?"是":"否"),(InpStopOnProfit?"是":"否")));
 
    if(InpNotifyOnStart)
       Notify("✅RiskGuard 已启动",
-             StringFormat("起始余额=%.2f, 日损=%.2f%%, 总损=%.2f%%, 盈利目标=%.2f%%, 触发停止=%s",
-                          g_startBal,InpDailyLossPct,InpTotalLossPct,InpProfitPct,(InpStopTrading?"是":"否")));
+             StringFormat("起始余额=%.2f, 日损=%.2f%%, 总损=%.2f%%, 盈利目标=%.2f%%, 回撤停止=%s, 盈利停止=%s",
+                          g_startBal,InpDailyLossPct,InpTotalLossPct,InpProfitPct,
+                          (InpStopOnLoss?"是":"否"),(InpStopOnProfit?"是":"否")));
    return(INIT_SUCCEEDED);
   }
 
@@ -292,7 +296,10 @@ void CheckRisk()
    Print("RiskGuard 触发: ",reason);
    Notify("🔴RiskGuard 已触发平仓", reason);
 
-   if(InpStopTrading)
+   //--- 停止开关按触发类型独立: 回撤(日损/总损)与盈利目标分别决定是否停EA
+   const bool stopNow=(InpStopOnLoss   && (hitDaily||hitTotal))
+                    ||(InpStopOnProfit && hitProfit);
+   if(stopNow)
       RequestStopAll();
 
    g_busy=false;
@@ -427,13 +434,13 @@ void UpdatePanel()
       "日损 [%s]  当前回撤 %.2f / 限额 %.2f\n"
       "总损 [%s]  当前回撤 %.2f / 限额 %.2f\n"
       "盈利 [%s]  当前盈利 %.2f / 目标 %.2f\n"
-      "触发后停止所有EA: %s    算法交易: %s    DLL允许: %s",
+      "回撤停止EA: %s    盈利停止EA: %s    算法交易: %s    DLL允许: %s",
       g_acctStr,PositionsTotal(),
       g_startBal,equity,g_dayStartEq,
       LatchStr(InpDailyLossPct,g_latchDaily), g_dayStartEq-equity, dailyAmt,
       LatchStr(InpTotalLossPct,g_latchTotal), g_startBal-equity,   totalAmt,
       LatchStr(InpProfitPct,   g_latchProfit),equity-g_startBal,   profitAmt,
-      (InpStopTrading?"是":"否"),algo,dll));
+      (InpStopOnLoss?"是":"否"),(InpStopOnProfit?"是":"否"),algo,dll));
   }
 
 //================= Server酱 微信推送 / ServerChan =====================
