@@ -60,7 +60,7 @@
 input double InpStartBalance      = 5000;     // 起始余额 (0=自动取当前余额并记忆)
 input double InpDailyLossPct      = 4;     // 日损限制 %  (占起始余额; 0=禁用)
 input double InpTotalLossPct      = 10;     // 总损限制 %  (占起始余额; 0=禁用)
-input double InpProfitPct         = 5;     // 净值盈利目标 % (占起始余额; 0=禁用)
+input double InpProfitPct         = 5.5;     // 净值盈利目标 % (占起始余额; 0=禁用)
 input bool   InpStopTrading       = false;   // 触发后是否“停止所有EA交易”
 input bool   InpEnableKillSwitch  = true;    // 允许切换“算法交易”总开关 (需允许DLL)
 input bool   InpDeletePendings    = true;    // 触发平仓时同时删除账户全部挂单
@@ -68,6 +68,14 @@ input int    InpSlippage          = 20;      // 平仓滑点(点)
 input int    InpCloseRetries      = 5;       // 平仓重试次数(单tick内)
 input bool   InpResetState        = false;   // 重置记忆状态(用后请改回 false)
 input bool   InpShowPanel         = true;    // 显示信息面板
+
+//--- Server酱 微信推送 (需在 工具>选项>EA交易 里把对应域名加入WebRequest白名单)
+input bool   InpEnableServerChan  = false;             // 启用 Server酱 推送
+input string InpServerChanMode    = "turbo";           // turbo = sctapi.ftqq.com; sc3 = <UID>.push.ft07.com
+input string InpSendKey           = "PUT_YOUR_SENDKEY_HERE"; // Server酱 SENDKEY
+input string InpServerChanUID     = "";                // 仅 sc3 模式需要 (UID)
+input int    InpHttpTimeoutMs     = 5000;              // WebRequest 超时(毫秒)
+input bool   InpNotifyOnStart     = false;             // 启动时发一条测试推送(验证配置)
 
 //================= DLL 导入(切换“算法交易”总开关) ===================
 // 仅当 InpEnableKillSwitch 且 MQL_DLLS_ALLOWED 时才实际调用;
@@ -179,6 +187,11 @@ int OnInit()
    Print(StringFormat("RiskGuard[%s] 启动: 起始余额=%.2f 日损=%.2f%% 总损=%.2f%% 盈利=%.2f%% 触发停止=%s",
          g_acctStr,g_startBal,InpDailyLossPct,InpTotalLossPct,InpProfitPct,
          (InpStopTrading?"是":"否")));
+
+   if(InpNotifyOnStart)
+      Notify("✅RiskGuard 已启动",
+             StringFormat("起始余额=%.2f, 日损=%.2f%%, 总损=%.2f%%, 盈利目标=%.2f%%, 触发停止=%s",
+                          g_startBal,InpDailyLossPct,InpTotalLossPct,InpProfitPct,(InpStopTrading?"是":"否")));
    return(INIT_SUCCEEDED);
   }
 
@@ -262,8 +275,9 @@ void CheckRisk()
       if(now-g_lastFailAlert>5000)
         {
          g_lastFailAlert=now;
-         Alert(StringFormat("RiskGuard[%s]: 平仓未完成(剩 %d 笔), 持续重试中; 暂不切换总开关。%s",
-               g_acctStr,remaining,reason));
+         const string m=StringFormat("平仓未完成(剩 %d 笔), 持续重试中; 暂不切换总开关。%s",remaining,reason);
+         Alert("RiskGuard["+g_acctStr+"]: "+m);
+         Notify("⚠RiskGuard 平仓未完成", m);
         }
       g_busy=false;
       return;                       // 不设latch, 下一tick继续重试直至平干净
@@ -276,6 +290,7 @@ void CheckRisk()
 
    Alert(StringFormat("RiskGuard[%s]: 已平掉账户全部持仓。%s",g_acctStr,reason));
    Print("RiskGuard 触发: ",reason);
+   Notify("🔴RiskGuard 已触发平仓", reason);
 
    if(InpStopTrading)
       RequestStopAll();
@@ -335,11 +350,13 @@ void RequestStopAll()
    if(!InpEnableKillSwitch)
      {
       Alert("RiskGuard["+g_acctStr+"]: 已置全局停止标志 RG_STOP_ALL=1(未启用总开关切换)。");
+      Notify("🛑RiskGuard 已置停止标志", "RG_STOP_ALL=1 (未启用总开关切换)。");
       return;
      }
    if(!(bool)MQLInfoInteger(MQL_DLLS_ALLOWED))
      {
       Alert("RiskGuard["+g_acctStr+"]: 未允许DLL导入, 无法切换‘算法交易’总开关! 已置 RG_STOP_ALL=1, 请手动关闭算法交易。");
+      Notify("⚠RiskGuard 无法关闭算法交易", "未允许DLL导入, 已置 RG_STOP_ALL=1, 请手动关闭算法交易。");
       return;
      }
    if(!(bool)TerminalInfoInteger(TERMINAL_TRADE_ALLOWED))
@@ -374,12 +391,14 @@ void ProcessKill()
       g_killPending=false;
       Alert("RiskGuard["+g_acctStr+"]: 已停止所有EA交易(算法交易已关闭)。");
       Print("RiskGuard["+g_acctStr+"]: 算法交易已确认关闭。");
+      Notify("🛑RiskGuard 已停止所有EA交易", "算法交易总开关已确认关闭。");
       return;
      }
    if(GetTickCount()-g_killSince>4000)
      {
       g_killPending=false;
       Alert("RiskGuard["+g_acctStr+"]: 切换‘算法交易’开关疑似失败! 请立即手动关闭算法交易。RG_STOP_ALL=1。");
+      Notify("⚠RiskGuard 关闭算法交易疑似失败", "切换总开关未在限定时间内生效, 请立即手动关闭算法交易! RG_STOP_ALL=1。");
      }
   }
 
@@ -415,5 +434,91 @@ void UpdatePanel()
       LatchStr(InpTotalLossPct,g_latchTotal), g_startBal-equity,   totalAmt,
       LatchStr(InpProfitPct,   g_latchProfit),equity-g_startBal,   profitAmt,
       (InpStopTrading?"是":"否"),algo,dll));
+  }
+
+//================= Server酱 微信推送 / ServerChan =====================
+// 统一入口: 受 InpEnableServerChan 控制; 自动附带账户/服务器/净值上下文。
+// 注意: WebRequest 为阻塞调用且只能在EA中使用, 必须先在
+//       工具>选项>EA交易 中把目标域名加入“允许WebRequest的URL列表”。
+//       这些推送只在【极少发生】的风控事件触发, 不会每tick调用。
+void Notify(const string title,const string detail)
+  {
+   if(!InpEnableServerChan) return;
+   const double equity=AccountInfoDouble(ACCOUNT_EQUITY);
+   string desp=
+      "**"+detail+"**\n\n"
+      +"- 账户: `"+g_acctStr+"`\n"
+      +"- 服务器: `"+AccountInfoString(ACCOUNT_SERVER)+"`\n"
+      +"- 当前净值: `"+DoubleToString(equity,2)+"`\n"
+      +"- 起始余额: `"+DoubleToString(g_startBal,2)+"`\n"
+      +"- 时间: `"+TimeToString(TimeCurrent(),TIME_DATE|TIME_SECONDS)+"`\n";
+   if(!SendServerChan(title,desp))
+      Print("RiskGuard["+g_acctStr+"]: Server酱推送失败。");
+  }
+
+bool SendServerChan(const string title,const string desp)
+  {
+   if(InpSendKey=="" || InpSendKey=="PUT_YOUR_SENDKEY_HERE")
+     {
+      Print("RiskGuard: Server酱 SENDKEY 未配置。");
+      return(false);
+     }
+
+   string url="";
+   if(StringCompare(InpServerChanMode,"turbo",false)==0)
+      url="https://sctapi.ftqq.com/"+InpSendKey+".send";
+   else if(StringCompare(InpServerChanMode,"sc3",false)==0)
+     {
+      if(InpServerChanUID=="")
+        {
+         Print("RiskGuard: sc3 模式缺少 UID。");
+         return(false);
+        }
+      url="https://"+InpServerChanUID+".push.ft07.com/send/"+InpSendKey+".send";
+     }
+   else
+     {
+      Print("RiskGuard: 未知 Server酱 模式: ",InpServerChanMode);
+      return(false);
+     }
+
+   const string headers="Content-Type: application/x-www-form-urlencoded\r\n";
+   const string payload="title="+UrlEncode(title)+"&desp="+UrlEncode(desp);
+
+   char post[];
+   StringToCharArray(payload,post,0,WHOLE_ARRAY,CP_UTF8);
+   int sz=ArraySize(post);
+   if(sz>0) ArrayResize(post,sz-1);   // 去掉结尾的终止符0
+
+   char   result[];
+   string result_headers;
+   ResetLastError();
+   const int status=WebRequest("POST",url,headers,InpHttpTimeoutMs,post,result,result_headers);
+   if(status==-1)
+     {
+      Print("RiskGuard: WebRequest 失败 Error=",GetLastError(),
+            " (是否已把域名加入 WebRequest 白名单?) url=",url);
+      return(false);
+     }
+   Print("RiskGuard: Server酱 status=",status," resp=",CharArrayToString(result,0,WHOLE_ARRAY,CP_UTF8));
+   return(status>=200 && status<300);
+  }
+
+string UrlEncode(const string source)
+  {
+   uchar bytes[];
+   StringToCharArray(source,bytes,0,WHOLE_ARRAY,CP_UTF8);
+   string out="";
+   for(int i=0;i<ArraySize(bytes);i++)
+     {
+      const uchar c=bytes[i];
+      if(c==0) break;
+      const bool safe=(c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||
+                      c=='-'||c=='_'||c=='.'||c=='~';
+      if(safe)        out+=CharToString(c);
+      else if(c==' ') out+="+";
+      else            out+="%"+StringFormat("%02X",c);
+     }
+   return(out);
   }
 //+------------------------------------------------------------------+
