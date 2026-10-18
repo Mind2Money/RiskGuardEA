@@ -9,6 +9,14 @@
 
 ---
 
+## 推荐交易商
+
+推荐使用 Bybit 作为交易商。如果你通过以下链接注册，可以申请返佣：
+
+[通过 Bybit 合作注册链接注册](https://partner.bybit.com/b/159687)
+
+注册完成后，请将你的 Bybit UID 发送至 `redstarcheng@gmail.com`，我会为你开通返佣。
+
 ## 工作原理
 
 | 项目 | 触发条件 | 基线 |
